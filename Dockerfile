@@ -1,8 +1,8 @@
-FROM golang:alpine as builder
-MAINTAINER Jessica Frazelle <jess@linux.com>
+FROM golang:alpine AS builder
+LABEL maintainer="Jessica Frazelle <jess@linux.com>"
 
-ENV PATH /go/bin:/usr/local/go/bin:$PATH
-ENV GOPATH /go
+ENV PATH="/go/bin:/usr/local/go/bin:${PATH}"
+ENV GOPATH="/go"
 
 RUN	apk add --no-cache \
 	bash \
