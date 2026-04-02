@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/distribution/distribution/v3/manifest/manifestlist"
 	"github.com/sirupsen/logrus"
 	"github.com/ttys3/reg/clair"
 	"github.com/ttys3/reg/registry"
@@ -270,6 +271,23 @@ func (rc *registryController) imageLayer(c echo.Context) error {
 	}
 
 	logrus.Infof("manifest: %v, descriptor=%v", manefest, descriptor)
+
+	if descriptor.MediaType == manifestlist.MediaTypeManifestList || descriptor.MediaType == ociv1.MediaTypeImageIndex {
+		if len(manefest.References()) > 0 {
+			firstRef := manefest.References()[0]
+			manefest, descriptor, err = rc.reg.Manifest(c.Request().Context(), repo, firstRef.Digest.String())
+			if err != nil {
+				logrus.WithFields(logrus.Fields{
+					"func":   "layer",
+					"URL":    c.Request().URL,
+					"method": c.Request().Method,
+				}).Errorf("getting sub-manifest for %s:%s failed: %v", repo, firstRef.Digest.String(), err)
+				return c.String(http.StatusInternalServerError, fmt.Sprintf("Getting sub-manifest for %s:%s failed", repo, firstRef.Digest.String()))
+			}
+		} else {
+			return c.String(http.StatusInternalServerError, "Image Index has no references")
+		}
+	}
 
 	layers := make([]*registry.Layer, 0, len(manefest.References()))
 
