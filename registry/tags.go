@@ -10,6 +10,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"net/url"
 	"time"
+
+	"github.com/distribution/distribution/v3/manifest/manifestlist"
 )
 
 type tagsResponse struct {
@@ -67,12 +69,55 @@ func (r *Registry) CreatedDate(ctx context.Context, repository string, configDig
 	return configBase.Created, nil
 }
 
-func (r *Registry) TagCreatedDate(ctx context.Context, repo, tag string) (createdDate *time.Time, imageType string, imageSize int64, retErr error) {
+func (r *Registry) TagCreatedDate(ctx context.Context, repo, tag string) (createdDate *time.Time, imageType string, imageSize int64, architectures []string, retErr error) {
 	imageType = "Docker v1"
 	manifest, descriptor, err := r.Manifest(ctx, repo, tag)
 	if err != nil {
 		logrus.Errorf("getting v2 or oci manifest for %s:%s failed: %v", repo, tag, err)
 		retErr = err
+		return
+	}
+
+	if descriptor.MediaType == manifestlist.MediaTypeManifestList || descriptor.MediaType == ociv1.MediaTypeImageIndex {
+		if descriptor.MediaType == ociv1.MediaTypeImageIndex {
+			imageType = "OCI Index"
+		} else {
+			imageType = "Docker Manifest List"
+		}
+
+		size := int64(0)
+		for _, ref := range manifest.References() {
+			size += ref.Size
+			if ref.Platform != nil {
+				arch := ""
+				if ref.Platform.OS != "" {
+					arch += ref.Platform.OS + "/"
+				}
+				if ref.Platform.Architecture != "" {
+					arch += ref.Platform.Architecture
+				}
+				if ref.Platform.Variant != "" {
+					arch += "/" + ref.Platform.Variant
+				}
+
+				if arch != "" && arch != "unknown/unknown" {
+					architectures = append(architectures, arch)
+				}
+			}
+		}
+
+		if len(manifest.References()) > 0 {
+			// Get created time and actual image size from first platform manifest
+			firstRef := manifest.References()[0]
+			subCreated, _, subSize, _, err := r.TagCreatedDate(ctx, repo, firstRef.Digest.String())
+			if err == nil {
+				createdDate = subCreated
+				imageSize = subSize
+			} else {
+				// Fallback to manifest size
+				imageSize = size
+			}
+		}
 		return
 	}
 
@@ -95,13 +140,16 @@ func (r *Registry) TagCreatedDate(ctx context.Context, repo, tag string) (create
 	}
 
 	if createdDate == nil {
-		if created, err := r.CreatedDate(ctx, repo, manifest.References()[0].Digest); err == nil {
-			createdDate = created
-		} else {
-			logrus.Errorf("getting created time from config layer for %s:%s failed: %v", repo, tag, err)
-			retErr = err
-			return
+		if len(manifest.References()) > 0 {
+			if created, err := r.CreatedDate(ctx, repo, manifest.References()[0].Digest); err == nil {
+				createdDate = created
+			} else {
+				logrus.Errorf("getting created time from config layer for %s:%s failed: %v", repo, tag, err)
+				retErr = err
+				return
+			}
 		}
 	}
 	return
 }
+

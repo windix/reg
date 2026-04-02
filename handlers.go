@@ -38,6 +38,7 @@ type Repository struct {
 	URI                 string                    `json:"uri"`
 	ImageType           string                    `json:"image_type"`
 	ImageSize           int64                     `json:"image_size"`
+	Architectures       []string                  `json:"architectures,omitempty"`
 	VulnerabilityReport clair.VulnerabilityReport `json:"vulnerability"`
 }
 
@@ -191,7 +192,7 @@ func (rc *registryController) generateTagsTemplate(ctx context.Context, repo str
 		// get the image creat time, for v2 or oci image,
 		// maybe someday we can get it from `org.opencontainers.image.created` annotation
 		// ref https://github.com/opencontainers/image-spec/blob/main/annotations.md#pre-defined-annotation-keys
-		createdDate, imageType, imageSize, err := rc.reg.TagCreatedDate(ctx, repo, tag)
+		createdDate, imageType, imageSize, architectures, err := rc.reg.TagCreatedDate(ctx, repo, tag)
 		if err != nil {
 			logrus.Warnf("getting created date for %s:%s failed: %v", repo, tag, err)
 		}
@@ -201,12 +202,13 @@ func (rc *registryController) generateTagsTemplate(ctx context.Context, repo str
 			repoURI += ":" + tag
 		}
 		rp := Repository{
-			Name:      repo,
-			Tag:       tag,
-			URI:       repoURI,
-			ImageType: imageType,
-			ImageSize: imageSize,
-			Created:   createdDate,
+			Name:          repo,
+			Tag:           tag,
+			URI:           repoURI,
+			ImageType:     imageType,
+			ImageSize:     imageSize,
+			Created:       createdDate,
+			Architectures: architectures,
 		}
 
 		result.Repositories = append(result.Repositories, rp)
